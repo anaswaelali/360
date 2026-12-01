@@ -26,10 +26,10 @@
     height: 38px;
     padding: 0 14px;
     margin-inline-start: 8px;
-    border: 1px solid rgba(255, 255, 255, 0.2) !important;
+    border: 1px solid rgba(255, 255, 255, 0.2) !important; 
     border-radius: 10px;
-    background: rgba(255, 255, 255, 0.15) !important;
-    color: #ffffff !important;
+    background: rgba(255, 255, 255, 0.15) !important; 
+    color: #ffffff !important; 
     font: 700 14px/1 Roboto, "Segoe UI", Arial, sans-serif !important;
     cursor: pointer;
     white-space: nowrap;
@@ -51,7 +51,7 @@
     padding: 0 5px;
     border-radius: 10px;
     background: #ffffff !important;
-    color: #702283 !important;
+    color: #702283 !important; 
     font-size: 12px;
     font-weight: 800;
     line-height: 20px;
@@ -346,7 +346,7 @@ body.c360x-lock { overflow: hidden !important; }
         state.items.forEach(function (item, index) {
             var row = document.createElement("div");
             row.className = "c360x-item";
-
+            
             var chk = document.createElement("input");
             chk.type = "checkbox";
             chk.className = "c360x-checkbox";
@@ -461,7 +461,7 @@ body.c360x-lock { overflow: hidden !important; }
 
     function genTracks(x) {
         var t = [], cur = 0, time = 0;
-        time = Math.floor(Math.random()*100) + 50;
+        time = Math.floor(Math.random()*100) + 50; 
         t.push({x:0, y:0, t:time});
         while (cur < x) {
             cur += Math.min(x - cur, Math.floor(Math.random()*3) + 1);
@@ -477,7 +477,7 @@ body.c360x-lock { overflow: hidden !important; }
     }
 
     async function fetchMainData(number, type, onRetry) {
-        var maxRetries = 5;
+        var maxRetries = 5; 
         for (var attempt = 1; attempt <= maxRetries; attempt++) {
             try {
                 var genRes = await fetchWithTimeout("https://customer360.te.eg/api/captcha/gen", { credentials: "include" }, 10000);
@@ -505,20 +505,20 @@ body.c360x-lock { overflow: hidden !important; }
                     body: JSON.stringify(payload)
                 }, 15000);
                 var data = await searchRes.json();
-
+                
                 if (data.Code === 200 || data.AuthCode === 200) return data;
                 throw new Error(data.Message || "Server rejected tracks");
-
+                
             } catch (e) {
                 if (attempt === maxRetries) return { error: e.message };
                 if (onRetry) onRetry(attempt, e.message);
-                await new Promise(r => setTimeout(r, 1200));
+                await new Promise(r => setTimeout(r, 1200)); 
             }
         }
     }
 
     async function fetchExtras(number, type, transId, sa, mainData) {
-        var res = {
+        var res = { 
             logs: null, outages: "Up", outageId: null, tts: "No", ttsId: "", ttsGroup: "", ttsProblem: "", ttsStatus: "",
             usage: "N/A", attainable: "N/A", operational: "N/A", portStatus: "N/A", serialNo: null, financialStatus: null,
             adminStatus: "N/A", opStatus: "N/A", cabinCode: "N/A", popType: "N/A", cardType: "N/A", portNo: "N/A", frame: "N/A"
@@ -572,7 +572,7 @@ body.c360x-lock { overflow: hidden !important; }
                 var tRes = await fetchWithTimeout(`https://customer360.te.eg/api/Customers/${number}/${type}/GetLastTicket?transactionID=${transId}`, { credentials: "include" }, 5000);
                 var tData = await tRes.json();
                 res.tts = (tData && tData.IsHaveTicketing === "Yes") ? "Yes" : "No";
-
+                
                 if (res.tts === "Yes") {
                     res.ttsId = findValue(tData, "TicketId") || findValue(tData, "TicketNumber") || findValue(tData, "Id") || "N/A";
                     res.ttsGroup = findValue(tData, "SupporterGroup") || findValue(tData, "Group") || findValue(tData, "SupportGroup") || "N/A";
@@ -586,7 +586,7 @@ body.c360x-lock { overflow: hidden !important; }
             try {
                 var uRes = await fetchWithTimeout(`https://customer360.te.eg/api/Customers/${number}/${type}/GetUsage?transactionID=${transId}`, { credentials: "include" }, 5000);
                 var uData = await uRes.json();
-
+                
                 if (uData && Array.isArray(uData.Usages) && uData.Usages.length) {
                     var hi = uData.Usages.find(function(u) { return /home\s*internet/i.test(u.FreeUnitName || ""); }) || uData.Usages[0];
                     if (hi && hi.UnitsUnUsedAmount !== undefined) {
@@ -596,7 +596,7 @@ body.c360x-lock { overflow: hidden !important; }
                 }
                 if (uData && uData.UnitsUnUsedAmount !== undefined) {
                     res.usage = `${uData.UnitsUnUsedAmount} / ${uData.UnitsInitialNumber} GB`;
-                    return;
+                    return; 
                 }
 
                 var subRes = await fetchWithTimeout(`https://customer360.te.eg/api/Customers/${number}/${type}/GetSubscriberUsageResult?transactionID=${transId}`, { credentials: "include" }, 5000);
@@ -712,7 +712,7 @@ body.c360x-lock { overflow: hidden !important; }
                     });
                     if (matched) targetPortData = matched;
                 }
-
+                
                 // ديباج: بنطبع الداتا في الكونسول عشان لو لسه مظهرش نعرف السبب
                 console.log("Port Details Data for Debugging:", { popData: popData, pData: pData, targetPortData: targetPortData, sa: sa });
 
@@ -720,7 +720,7 @@ body.c360x-lock { overflow: hidden !important; }
                 var op = findValue(popData, "OperationalSpeed") || findValue(targetPortData, "OperationalSpeed") || sa.OPERATIONAL_SPEED;
                 var admin = findValue(popData, "PortAdminStatus") || findValue(targetPortData, "PortAdminStatus") || sa.ADMIN_STATUS;
                 var opStat = findValue(popData, "PortOperationalStatus") || findValue(targetPortData, "PortOperationalStatus") || sa.OPERATIONAL_STATUS;
-
+                
                 res.configuredSpeed = findValue(popData, "configuredSpeed") || "N/A";
                 res.congestion = findValue(targetPortData, "CongestedStatus") || "N/A";
                 res.congestionDate = findValue(targetPortData, "CongestedDate") || "";
@@ -736,7 +736,7 @@ body.c360x-lock { overflow: hidden !important; }
 
                 res.cabinCode = sa.CABIN_CODE || sa.CabinCode || findValue(popData, "CabinCode") || findValue(targetPortData, "CabinCode") || "N/A";
                 res.popType = sa.POP_TYPE || sa.POPType || findValue(popData, "POPType") || findValue(targetPortData, "POPType") || "N/A";
-
+                
                 // استخدام الدالة القوية للبحث عن الـ Card Type
                 res.cardType = findCardType(sa) || findCardType(mainData) || findCardType(popData) || findCardType(targetPortData) || "N/A";
 
@@ -753,8 +753,8 @@ body.c360x-lock { overflow: hidden !important; }
 
     function openFastProfile(number, type, sa, ivr, extras, targetWin) {
         var win = targetWin || window.open('', '_blank');
-        if (!win) return;
-
+        if (!win) return; 
+        
         var freeRes = extras.freeRes || "Available";
         var offerStatus = extras.offerStatus || "Active";
         var billing = extras.billing || "Paid";
@@ -856,7 +856,7 @@ body.c360x-lock { overflow: hidden !important; }
             <div class="data-row"><span class="data-label">Frame</span><span class="data-value">${extras.frame}</span></div>
         `;
 
-        win.document.open();
+        win.document.open(); 
         win.document.write(`
             <!DOCTYPE html>
             <html dir="ltr">
@@ -902,7 +902,7 @@ body.c360x-lock { overflow: hidden !important; }
                         </div>
                         <div class="status-badge">${subStatus === 'Active' ? '🟢' : '🔴'} ${subStatus}</div>
                     </div>
-
+                    
                     <div class="grid">
                         <div class="card">
                             <div class="card-title"><span>ℹ️</span> Basic Information</div>
@@ -997,11 +997,11 @@ body.c360x-lock { overflow: hidden !important; }
         var offerStatus = findValue(data, "OfferStatus") || "Active";
         var billing = findValue(data, "TE_Billing") || findValue(data, "BillingStatus") || "Paid";
         var om = findValue(data, "OM_Ticket") || "No";
-
+        
         extras.freeRes = freeRes; extras.offerStatus = offerStatus; extras.billing = billing; extras.om = om;
 
         openFastProfile(number, type, sa, ivr, extras);
-
+        
         btnElement.disabled = false;
         btnElement.textContent = originalText;
         note("");
@@ -1016,7 +1016,7 @@ body.c360x-lock { overflow: hidden !important; }
         if (!adv) return false;
 
         var btn = document.createElement("button");
-        btn.className = "c360x-trigger";
+        btn.className = "c360x-trigger"; 
         btn.id = "c360x-trigger";
         btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none"><path d="M4 5.5h10M4 12h16M4 18.5h7" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="18.5" cy="5.5" r="2.6" stroke="currentColor" stroke-width="1.9"/><circle cx="14.5" cy="18.5" r="2.6" stroke="currentColor" stroke-width="1.9"/></svg><span class="c360x-label">Multi Search</span><span class="c360x-pill" id="c360x-pill">0</span>`;
         adv.parentNode.insertBefore(btn, adv.nextSibling);
@@ -1031,7 +1031,7 @@ body.c360x-lock { overflow: hidden !important; }
                     <button class="c360x-x" data-close="1">&times;</button>
                 </div>
                 <div class="c360x-body" style="flex: 1; overflow-y: auto;">
-
+                    
                     <div style="background: #f4eef7; padding: 15px; border-radius: 8px; display: flex; gap: 10px; margin-bottom: 20px; align-items: center;">
                         <span style="font-weight:bold; color:#702283;">⚡ Quick Search:</span>
                         <input type="text" id="c360x-quick-input" placeholder="Enter number..." style="flex:1; padding: 10px; border: 1px solid #702283; border-radius: 4px; font-size: 14px; outline:none;">
@@ -1045,7 +1045,7 @@ body.c360x-lock { overflow: hidden !important; }
 
                     <label class="c360x-label">Bulk Numbers:</label>
                     <textarea id="c360x-input" placeholder="01012345678&#10;01123456789"></textarea>
-
+                    
                     <div class="c360x-row" style="justify-content: space-between;">
                         <div class="c360x-types" id="c360x-types">
                             <button data-type="FBB" class="active">FBB</button>
@@ -1057,7 +1057,7 @@ body.c360x-lock { overflow: hidden !important; }
                             <button class="c360x-btn ghost" id="c360x-clear">Clear List</button>
                         </div>
                     </div>
-
+                    
                     <div class="c360x-list-head" style="display:flex; justify-content: space-between; align-items:center; margin-top:15px;">
                         <span style="font-weight:bold; color:#555;">List (<span id="c360x-count">0</span>)</span>
                         <div style="display:flex; gap:8px;">
@@ -1065,9 +1065,9 @@ body.c360x-lock { overflow: hidden !important; }
                             <button class="c360x-btn ghost" id="c360x-deselectall" style="height:26px; font-size:12px; padding:0 10px;">Deselect All</button>
                         </div>
                     </div>
-
+                    
                     <div class="c360x-list" id="c360x-list" style="margin-top:8px;"></div>
-
+                    
                     <div class="c360x-row" style="margin-top:20px; border-top:1px solid #e5e7eb; padding-top:20px; display:flex; gap:10px;">
                         <button class="c360x-btn primary" id="c360x-fetch-all" style="flex:1; height:50px; font-size:16px;">Fetch All 🚀</button>
                         <button class="c360x-btn primary" id="c360x-fetch-selected" style="flex:1; height:50px; font-size:16px; background:#702283;">Fetch Selected 🚀</button>
@@ -1095,7 +1095,7 @@ body.c360x-lock { overflow: hidden !important; }
                         </table>
                     </div>
                     <div id="c360x-note" hidden style="margin-top:10px; font-weight:bold; text-align:center; font-size:15px;"></div>
-
+                    
                     <div style="text-align: center; margin-top: 30px; padding-top: 15px; border-top: 1px solid #eaeaea; font-size: 13px; color: #888; font-weight: 600;">
                         Developed By Anas Wael @2026
                     </div>
@@ -1112,7 +1112,7 @@ body.c360x-lock { overflow: hidden !important; }
 
         btn.onclick = function () { modal.classList.add("on"); document.body.classList.add("c360x-lock"); render(); };
         $$("[data-close]", modal).forEach(function (el) { el.onclick = function () { modal.classList.remove("on"); document.body.classList.remove("c360x-lock"); }; });
-
+        
         $$("#c360x-types button").forEach(function (b) {
             b.onclick = function () {
                 $$("#c360x-types button").forEach(function (x) { x.classList.remove("active"); });
@@ -1139,7 +1139,7 @@ body.c360x-lock { overflow: hidden !important; }
             var num = digits(ui.quickInput.value);
             var type = ui.quickType.value;
             if (!num) return alert("Please enter a number");
-
+            
             var btn = this;
             btn.disabled = true; btn.textContent = "Loading...";
             note("Loading " + num + "...");
@@ -1162,11 +1162,11 @@ body.c360x-lock { overflow: hidden !important; }
             var offerStatus = findValue(data, "OfferStatus") || "Active";
             var billing = findValue(data, "TE_Billing") || findValue(data, "BillingStatus") || "Paid";
             var om = findValue(data, "OM_Ticket") || "No";
-
+            
             extras.freeRes = freeRes; extras.offerStatus = offerStatus; extras.billing = billing; extras.om = om;
 
             openFastProfile(num, type, sa, ivr, extras);
-
+            
             btn.disabled = false; btn.textContent = "Instant Fetch 🚀";
             ui.quickInput.value = "";
             note("Done! Profile opened in new tab.");
@@ -1179,16 +1179,16 @@ body.c360x-lock { overflow: hidden !important; }
             var btn = this;
             btn.disabled = true; btn.textContent = "Opening...";
             var originalText = "Open Selected ⚡";
-
+            
             for (var i = 0; i < selected.length; i++) {
                 var item = selected[i];
-
+                
                 var win = window.open('', '_blank');
                 if (!win) {
                     alert("Popup Blocked! Please allow popups for this site to open multiple tabs.");
                     break;
                 }
-
+                
                 win.document.open();
                 win.document.write(`
                     <!DOCTYPE html>
@@ -1214,7 +1214,7 @@ body.c360x-lock { overflow: hidden !important; }
                     </html>
                 `);
                 win.document.close();
-
+                
                 var data = await fetchMainData(item.n, item.t, function(attempt, err) {
                     if (win && !win.closed) {
                         var statusEl = win.document.getElementById('status');
@@ -1223,25 +1223,25 @@ body.c360x-lock { overflow: hidden !important; }
                 });
 
                 if (data.error) {
-                    win.close();
+                    win.close(); 
                     note("Failed to fetch " + item.n + " after 5 attempts. Tab closed.", "warn");
-                    continue;
+                    continue; 
                 }
-
+                
                 var sa = data.ServiceActivation || {};
                 var ivr = data.IVR || {};
                 var transId = data.TransactionNumber;
                 var extras = await fetchExtras(item.n, item.t, transId, sa, data);
-
+                
                 var freeRes = findValue(data, "FreeResources") || "Available";
                 var offerStatus = findValue(data, "OfferStatus") || "Active";
                 var billing = findValue(data, "TE_Billing") || findValue(data, "BillingStatus") || "Paid";
                 var om = findValue(data, "OM_Ticket") || "No";
-
+                
                 extras.freeRes = freeRes; extras.offerStatus = offerStatus; extras.billing = billing; extras.om = om;
 
                 openFastProfile(item.n, item.t, sa, ivr, extras, win);
-
+                
                 await new Promise(r => setTimeout(r, 500));
             }
             btn.disabled = false; btn.textContent = originalText;
@@ -1251,17 +1251,17 @@ body.c360x-lock { overflow: hidden !important; }
         async function executeFetch(itemsToFetch) {
             if (!itemsToFetch.length) return alert("No numbers to fetch!");
             isFetching = true;
-
+            
             ui.results.style.display = "block";
             ui.resultsBody.innerHTML = "";
-
+            
             var btnAll = $("#c360x-fetch-all");
             var btnSel = $("#c360x-fetch-selected");
-
+            
             btnAll.disabled = false; btnSel.disabled = false;
             btnAll.textContent = "⏹️ Stop"; btnAll.style.background = "#d9534f";
             btnSel.textContent = "⏹️ Stop"; btnSel.style.background = "#d9534f";
-
+            
             var stopFetch = function() { isFetching = false; };
             btnAll.onclick = stopFetch; btnSel.onclick = stopFetch;
 
@@ -1277,14 +1277,14 @@ body.c360x-lock { overflow: hidden !important; }
 
                 var item = itemsToFetch[i];
                 note("Processing " + item.n + " (" + (i+1) + "/" + itemsToFetch.length + ")...");
-
+                
                 var data = await pendingMain;
                 // Pipeline: start the next number's main search while this one's details load
                 pendingMain = (i + 1 < itemsToFetch.length && isFetching) ? startMain(itemsToFetch[i + 1]) : null;
-
+                
                 var tr = document.createElement("tr");
                 tr.style.borderBottom = "1px solid #eee";
-
+                
                 if (data.error) {
                     tr.innerHTML = `<td style="padding:10px;"><b>${item.n}</b></td><td colspan="9" class="status-error" style="padding:10px;">Error: ${data.error}</td>`;
                 } else {
@@ -1294,13 +1294,13 @@ body.c360x-lock { overflow: hidden !important; }
 
                     note("Loading details for " + item.n + "...");
                     var extras = await fetchExtras(item.n, item.t, transId, sa, data);
-
+                    
                     var freeRes = findValue(data, "FreeResources") || "Available";
                     var offerStatus = findValue(data, "OfferStatus") || "Active";
                     var billing = findValue(data, "TE_Billing") || findValue(data, "BillingStatus") || "Paid";
                     var om = findValue(data, "OM_Ticket") || "No";
                     var subStatus = ivr.SubscriberStatus || "N/A";
-
+                    
                     extras.freeRes = freeRes; extras.offerStatus = offerStatus; extras.billing = billing; extras.om = om;
 
                     var portStatusColor = (extras.portStatus.includes("UP") || extras.portStatus.includes("Enabled")) ? "#28a745" : "#d9534f";
@@ -1356,7 +1356,7 @@ body.c360x-lock { overflow: hidden !important; }
                 }
                 ui.resultsBody.appendChild(tr);
             }
-
+            
             isFetching = false;
             note("Process stopped / Done ✅");
             btnAll.textContent = "Fetch All 🚀"; btnAll.style.background = ""; btnAll.onclick = function() { executeFetch(state.items); };
@@ -1410,8 +1410,8 @@ body.c360x-lock { overflow: hidden !important; }
     function boot() {
         var tries = 0;
         var t = setInterval(function () {
-            if (injectUI()) {
-                clearInterval(t); loadState(); render(); bootDeepLink();
+            if (injectUI()) { 
+                clearInterval(t); loadState(); render(); bootDeepLink(); 
             }
             if (++tries > 100) clearInterval(t);
         }, 300);
