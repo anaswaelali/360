@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         C360X - Bulk Search
 // @namespace    http://tampermonkey.net/
-// @version      32.6.5
+// @version      33.6.0
 // @description  Fast Bulk Search for Customer 360.
 // @author       Anas Wael
 // @match        *://*.te.eg/*
@@ -480,7 +480,7 @@ body.c360x-lock { overflow: hidden !important; }
         var maxRetries = 5; 
         for (var attempt = 1; attempt <= maxRetries; attempt++) {
             try {
-                var genRes = await fetchWithTimeout("https://customer360.te.eg/api/captcha/gen", { credentials: "include" }, 4000);
+                var genRes = await fetchWithTimeout("https://customer360.te.eg/api/captcha/gen", { credentials: "include" }, 10000);
                 var genData = await genRes.json();
                 if (!genData.Id) throw new Error("No Captcha ID");
 
@@ -503,7 +503,7 @@ body.c360x-lock { overflow: hidden !important; }
                     method: "POST", credentials: "include",
                     headers: { "Content-Type": "application/json;charset=UTF-8" },
                     body: JSON.stringify(payload)
-                }, 6000);
+                }, 15000);
                 var data = await searchRes.json();
                 
                 if (data.Code === 200 || data.AuthCode === 200) return data;
@@ -519,7 +519,7 @@ body.c360x-lock { overflow: hidden !important; }
 
     async function fetchExtras(number, type, transId, sa, mainData) {
         var res = { 
-            outages: "Up", outageId: null, tts: "No", ttsId: "", ttsGroup: "", ttsProblem: "", ttsStatus: "",
+            logs: null, outages: "Up", outageId: null, tts: "No", ttsId: "", ttsGroup: "", ttsProblem: "", ttsStatus: "",
             usage: "N/A", attainable: "N/A", operational: "N/A", portStatus: "N/A", serialNo: null, financialStatus: null,
             adminStatus: "N/A", opStatus: "N/A", cabinCode: "N/A", popType: "N/A", cardType: "N/A", portNo: "N/A", frame: "N/A"
         };
@@ -529,12 +529,41 @@ body.c360x-lock { overflow: hidden !important; }
             try {
                 var oRes = await fetchWithTimeout(`https://customer360.te.eg/api/Customers/outage/${number}/${type}/NewGetCurrentOutage?transactionID=${transId}`, { credentials: "include" }, 5000);
                 var oData = await oRes.json();
-                if (Array.isArray(oData) && oData.length > 0) {
-                    res.outages = "Down";
-                    res.outageId = findValue(oData[0], "OutageId") || findValue(oData[0], "Id") || findValue(oData[0], "IncidentId") || findValue(oData[0], "OutageID") || "N/A";
-                } else {
-                    res.outages = "Up";
+                var oItems = Array.isArray(oData) ? oData : ((oData && Array.isArray(oData.Items)) ? oData.Items : []);
+                var isDown = Array.isArray(oData) ? oData.length > 0 : !!(oData && (oData.IsOutage === true || oItems.length > 0));
+                if (!isDown) {
+                    if (oData && !Array.isArray(oData) && oData.IsSuccess === false && oData.ErrorMessage) { res.outages = "Unknown"; res.outageProblem = oData.ErrorMessage; }
+                    else res.outages = "Up";
+                    return;
                 }
+                res.outages = "Down";
+                var ptype = function(it) { return String(it.ProblemType || it.ProblemTypeName || "").trim(); };
+                var nonUnms = oItems.filter(function(it) { return !/unms/i.test(ptype(it)); });
+                var cur = nonUnms[0] || oItems[0] || {};
+                res.outageOnlyUnms = oItems.length > 0 && nonUnms.length === 0;
+                res.outageProblem = ptype(cur) || (oData && oData.DisplayProblemName) || "";
+                res.outageReason = cur.Reason || (oData && oData.Reason) || "";
+                res.outageSla = cur.Sla || (oData && oData.Sla) || "";
+                var td = cur.TotalDownTimeText;
+                if (td && typeof td === "object") res.outageDown = (td.Day ? td.Day + "d " : "") + (td.Hours || 0) + "h " + (td.Minutes || 0) + "m";
+                else if (td) res.outageDown = String(td);
+                res.outageId = "N/A";
+                res.outageList = oItems.map(function(it) { return ptype(it) || "?"; });
+
+                // The current-outage response carries no ID, so take it from the outage list
+                try {
+                    var hRes = await fetchWithTimeout(`https://customer360.te.eg/api/Customers/outage/${number}/${type}/GetHistoricalOutages?transactionID=${transId}`, { credentials: "include" }, 12000);
+                    var hist = await hRes.json();
+                    if (Array.isArray(hist)) {
+                        var active = hist.filter(function(h) { return !/historical/i.test(String(h.CurrentStatus || "")) || !h.ActualEndDTS; });
+                        var pool = active.length ? active : [];
+                        var wanted = pool.filter(function(h) { return !/unms/i.test(String(h.ProblemTypeName || "")); });
+                        var sameType = wanted.filter(function(h) { return String(h.ProblemTypeName || "").trim().toLowerCase() === ptype(cur).toLowerCase(); });
+                        var pick = (sameType.length ? sameType : wanted).sort(function(x, y) { return String(y.AddedOn || "").localeCompare(String(x.AddedOn || "")) || String(y.AddedOnTime || "").localeCompare(String(x.AddedOnTime || "")); })[0];
+                        if (pick) res.outageId = pick.OutageID || pick.OutageId || "N/A";
+                        res.outageList = pool.map(function(h) { return (h.OutageID || "?") + " (" + (h.ProblemTypeName || "?") + ")"; });
+                    }
+                } catch (e5) {}
             } catch (e) {}
         })();
 
@@ -558,6 +587,13 @@ body.c360x-lock { overflow: hidden !important; }
                 var uRes = await fetchWithTimeout(`https://customer360.te.eg/api/Customers/${number}/${type}/GetUsage?transactionID=${transId}`, { credentials: "include" }, 5000);
                 var uData = await uRes.json();
                 
+                if (uData && Array.isArray(uData.Usages) && uData.Usages.length) {
+                    var hi = uData.Usages.find(function(u) { return /home\s*internet/i.test(u.FreeUnitName || ""); }) || uData.Usages[0];
+                    if (hi && hi.UnitsUnUsedAmount !== undefined) {
+                        res.usage = `${hi.UnitsUnUsedAmount} / ${hi.UnitsInitialNumber} ${hi.Unit || "GB"}`;
+                        return;
+                    }
+                }
                 if (uData && uData.UnitsUnUsedAmount !== undefined) {
                     res.usage = `${uData.UnitsUnUsedAmount} / ${uData.UnitsInitialNumber} GB`;
                     return; 
@@ -577,6 +613,72 @@ body.c360x-lock { overflow: hidden !important; }
             } catch (e) {}
         })();
 
+        var getJson = async function(url, ms) {
+            try { var r = await fetchWithTimeout(url, { credentials: "include" }, ms || 6000); if (!r.ok) return null; return await r.json(); } catch (e) { return null; }
+        };
+        res.info = {};
+        var pInfo = (async function() {
+            var base = "https://customer360.te.eg/api/Customers/";
+            var q = "?transactionID=" + transId;
+            var r = await Promise.all([
+                getJson(base + type + "/" + number + "/GetInfoSubscriber" + q),
+                getJson(base + number + "/" + type + "/GetSubscriberUsageResult" + q),
+                getJson(base + number + "/" + type + "/GetCustomerList" + q),
+                getJson(base + number + "/" + type + "/GetSubscribers" + q),
+                accountNumber ? getJson(base + accountNumber + "/GetConsumptionDetails" + q) : Promise.resolve(null)
+            ]);
+            var inf = r[0] || {}, bal = r[1] || {}, flags = r[2] || {}, offers = r[3], cons = r[4];
+            res.info.offer = inf.PrimaryOfferingName || "";
+            res.info.activation = inf.ActivationDate ? String(inf.ActivationDate).split(" ")[0] : "";
+            res.info.payment = inf.PaymentFlag || "";
+            res.info.commercial = inf.CommercialFlag || "";
+            res.info.balance = bal.TotalBalanceinEGP;
+            res.info.expiry = bal.LineExpirationDate ? String(bal.LineExpirationDate).split("T")[0] : "";
+            res.info.redlist = flags.INF_REDLIST;
+            res.info.blacklist = flags.INF_BLACKLIST;
+            if (Array.isArray(offers)) {
+                res.info.offers = offers.filter(function(o) { return o.Status === "Active"; }).map(function(o) { return o.Name; }).slice(0, 5);
+            }
+            if (Array.isArray(cons)) {
+                res.info.topApps = cons.filter(function(c) { return c.Total > 0; }).sort(function(a, b) { return b.Total - a.Total; }).slice(0, 3).map(function(c) { return c.Service + " " + c.Total + " GB"; });
+            }
+            if (inf.SubId) {
+                var br = await getJson(base + inf.SubId + "/GetConsumptionBreakDown" + q);
+                if (br) res.info.breakdown = br;
+            }
+        })();
+
+        var pLogs = (async function() {
+            var nas = sa.NPID || sa.NasportId || sa.NASPORT_ID || "";
+            if (!accountNumber || !nas) { res.logs = { error: "No NAS port ID" }; return; }
+            try {
+                var lRes = await fetchWithTimeout(`https://customer360.te.eg/api/Customers/ServiceAcativation/NST/GetSessionLogs?transactionID=${transId}`, {
+                    method: "POST", credentials: "include",
+                    headers: { "Content-Type": "application/json;charset=UTF-8" },
+                    body: JSON.stringify({ AccountNumber: String(accountNumber), NasportId: nas })
+                }, 8000);
+                var lData = await lRes.json();
+                var arr = (lData && lData.AuthenticationLogs) || [];
+                var acc = arr.filter(function(x) { return x.AuthenticationStatus === "ACCEPT"; }).length;
+                var rej = arr.filter(function(x) { return x.AuthenticationStatus && x.AuthenticationStatus !== "ACCEPT"; });
+                res.logs = {
+                    total: arr.length, accept: acc, reject: rej.length,
+                    lastReject: rej[0] ? ((rej[0].RejectReason || "N/A") + " @ " + (rej[0].authenticationDate || "") + " " + (rej[0].authenticationTime || "")) : "",
+                    rows: arr.slice(0, 8)
+                };
+            } catch (e) {
+                try {
+                    var sRes = await fetchWithTimeout("https://customer360.te.eg/api/Customers/GetLastLogStatusByNasport", {
+                        method: "POST", credentials: "include",
+                        headers: { "Content-Type": "application/json;charset=UTF-8" },
+                        body: JSON.stringify({ NasportID: nas, TransactionID: Number(transId) })
+                    }, 5000);
+                    var sd = await sRes.json();
+                    res.logs = { fallback: true, lastAccept: sd.IsLastLogAccept, lastDate: sd.LastLogDate };
+                } catch (e2) { res.logs = { error: e.message }; }
+            }
+        })();
+
         var pResources = (async function() {
             if (!accountNumber) return;
             try {
@@ -593,14 +695,14 @@ body.c360x-lock { overflow: hidden !important; }
             if (!accountNumber) return;
             try {
                 var pData = {}, popData = {};
+                var popPromise = Promise.resolve({});
                 if (sa.MSAN_IP && sa.SHELF && sa.DATA_SLOT && sa.DATA_PORT) {
                     var popUrl = `https://customer360.te.eg/api/Customers/ServiceAcativation/XDSL/${accountNumber}/${number}/${sa.MSAN_IP}/${sa.SHELF}/${sa.DATA_SLOT}/${sa.DATA_PORT}/${sa.MSAN_VENDORID || 3}/RetrievePOPUPInfo?transactionID=${transId}`;
-                    var popRes = await fetchWithTimeout(popUrl, { credentials: "include" }, 5000);
-                    popData = await popRes.json();
+                    popPromise = fetchWithTimeout(popUrl, { credentials: "include" }, 5000).then(function(r) { return r.json(); }).catch(function() { return {}; });
                 }
-                
                 var pRes = await fetchWithTimeout(`https://customer360.te.eg/api/Customers/ServiceAcativation/${accountNumber}/${number}/GetAnotherPortDetails?transactionID=${transId}`, { credentials: "include" }, 5000);
                 pData = await pRes.json();
+                popData = await popPromise;
 
                 // لو الـ pData راجع Array، بندور على البورت بتاعنا
                 var targetPortData = pData;
@@ -619,6 +721,10 @@ body.c360x-lock { overflow: hidden !important; }
                 var admin = findValue(popData, "PortAdminStatus") || findValue(targetPortData, "PortAdminStatus") || sa.ADMIN_STATUS;
                 var opStat = findValue(popData, "PortOperationalStatus") || findValue(targetPortData, "PortOperationalStatus") || sa.OPERATIONAL_STATUS;
                 
+                res.configuredSpeed = findValue(popData, "configuredSpeed") || "N/A";
+                res.congestion = findValue(targetPortData, "CongestedStatus") || "N/A";
+                res.congestionDate = findValue(targetPortData, "CongestedDate") || "";
+                res.localLoop = findValue(targetPortData, "LocalLoop") || "N/A";
                 if (att) res.attainable = att;
                 if (op) res.operational = op;
                 if (admin) res.adminStatus = admin;
@@ -640,7 +746,7 @@ body.c360x-lock { overflow: hidden !important; }
             } catch (e) {}
         })();
 
-        await Promise.all([pOutage, pTTS, pUsage, pResources, pPorts]);
+        await Promise.all([pOutage, pTTS, pUsage, pResources, pPorts, pLogs, pInfo]);
 
         return res;
     }
@@ -688,11 +794,53 @@ body.c360x-lock { overflow: hidden !important; }
             outageHtml = `
                 <div style="background: #fff5f5; border: 1px solid #fed7d7; border-radius: 8px; padding: 15px; width: 100%; margin-top: 5px;">
                     <div style="display:flex; justify-content:space-between; margin-bottom:8px;"><span style="color:#c53030; font-weight:600;">📉 Status:</span> <b style="color:#c53030;">Down</b></div>
-                    <div style="display:flex; justify-content:space-between;"><span style="color:#c53030; font-weight:600;">🚨 Outage ID:</span> <b style="font-family:monospace;">${extras.outageId || 'N/A'}</b></div>
+                    <div style="display:flex; justify-content:space-between; margin-bottom:8px;"><span style="color:#c53030; font-weight:600;">🚨 Outage ID:</span> <b style="font-family:monospace;">${extras.outageOnlyUnms ? 'UNMS only' : (extras.outageId || 'N/A')}</b></div>
+                    ${(extras.outageList && extras.outageList.length > 1) ? `<div style="font-size:12px;color:#7b2d2d;margin-bottom:6px;">All: ${extras.outageList.join(' • ')}</div>` : ''}
+                    ${extras.outageProblem ? `<div style="display:flex; justify-content:space-between; margin-bottom:8px;"><span style="color:#c53030; font-weight:600;">⚠️ Problem:</span> <b>${extras.outageProblem}</b></div>` : ''}
+                    ${extras.outageReason ? `<div style="display:flex; justify-content:space-between; margin-bottom:8px;"><span style="color:#c53030; font-weight:600;">📝 Reason:</span> <b>${extras.outageReason}</b></div>` : ''}
+                    ${extras.outageSla ? `<div style="display:flex; justify-content:space-between; margin-bottom:8px;"><span style="color:#c53030; font-weight:600;">⏱️ SLA:</span> <b>${extras.outageSla}</b></div>` : ''}
+                    ${extras.outageDown ? `<div style="display:flex; justify-content:space-between;"><span style="color:#c53030; font-weight:600;">🕒 Down time:</span> <b>${extras.outageDown}</b></div>` : ''}
                 </div>
             `;
+        } else if (extras.outages === 'Unknown') {
+            outageHtml = `<span class="pill pill-danger" style="align-self: flex-end;" title="${extras.outageProblem || ''}">Unknown (check failed)</span>`;
         } else {
             outageHtml = `<span class="pill pill-success" style="align-self: flex-end;">Up</span>`;
+        }
+
+        var I = extras.info || {};
+        var yn = function(v) { return v === true ? '<span class="pill pill-danger">YES</span>' : (v === false ? '<span class="pill pill-success">NO</span>' : '<span class="data-value">N/A</span>'); };
+        var subHtml = `
+            <div class="data-row"><span class="data-label">Offer</span><span class="data-value">${I.offer || 'N/A'}</span></div>
+            <div class="data-row"><span class="data-label">Activation Date</span><span class="data-value">${I.activation || 'N/A'}</span></div>
+            <div class="data-row"><span class="data-label">Payment / Type</span><span class="data-value">${I.payment || 'N/A'} / ${I.commercial || 'N/A'}</span></div>
+            <div class="data-row"><span class="data-label">Balance (EGP)</span><span class="data-value">${I.balance !== undefined ? I.balance : 'N/A'}</span></div>
+            <div class="data-row"><span class="data-label">Line Expiry</span><span class="data-value">${I.expiry || 'N/A'}</span></div>
+            <div class="data-row"><span class="data-label">Red list</span>${yn(I.redlist)}</div>
+            <div class="data-row"><span class="data-label">Black list</span>${yn(I.blacklist)}</div>
+            <div class="data-row" style="align-items:flex-start;flex-direction:column;"><span class="data-label">Active offers</span><span class="data-value" style="font-size:13px;">${(I.offers && I.offers.length) ? I.offers.join(' • ') : 'N/A'}</span></div>
+        `;
+        var bd = I.breakdown || null;
+        var insightsHtml = `
+            <div class="data-row"><span class="data-label">Configured Speed</span><span class="data-value">${extras.configuredSpeed || 'N/A'}</span></div>
+            <div class="data-row"><span class="data-label">Congestion</span><span class="data-value">${extras.congestion || 'N/A'}${extras.congestionDate ? ' (' + extras.congestionDate + ')' : ''}</span></div>
+            <div class="data-row"><span class="data-label">Local Loop</span><span class="data-value">${extras.localLoop || 'N/A'}</span></div>
+            <div class="data-row"><span class="data-label">Top apps</span><span class="data-value" style="font-size:13px;">${(I.topApps && I.topApps.length) ? I.topApps.join(' • ') : 'N/A'}</span></div>
+            ${bd ? `<div class="data-row"><span class="data-label">Usage mix</span><span class="data-value" style="font-size:13px;">Social ${bd.Social_Percentage}% • Video ${bd.Streaming_Video_Percentage}% • Web ${bd.Web_Percentage}% • Gaming ${bd.Gaming_Percentage}%</span></div>` : ''}
+        `;
+
+        var logsHtml = "";
+        var L = extras.logs;
+        if (!L || L.error) {
+            logsHtml = `<div class="data-row"><span class="data-label">Status</span><span class="pill pill-danger">Unavailable ${L && L.error ? "(" + L.error + ")" : ""}</span></div>`;
+        } else if (L.fallback) {
+            logsHtml = `<div class="data-row"><span class="data-label">Last log</span><span class="pill ${L.lastAccept ? "pill-success" : "pill-danger"}">${L.lastAccept ? "ACCEPT" : "REJECT"}</span></div><div class="data-row"><span class="data-label">Date</span><span class="data-value">${L.lastDate || "N/A"}</span></div>`;
+        } else {
+            logsHtml = `<div class="data-row"><span class="data-label">Accept / Reject</span><span class="data-value">${L.accept} / ${L.reject} (of ${L.total})</span></div>` +
+                (L.lastReject ? `<div class="data-row"><span class="data-label">Last reject</span><span class="data-value" style="color:#c53030;">${L.lastReject}</span></div>` : "") +
+                `<div style="overflow-x:auto;margin-top:8px;"><table style="width:100%;font-size:12px;border-collapse:collapse;text-align:left;"><tr><th>Date</th><th>Time</th><th>Status</th><th>Reason</th><th>BRAS</th></tr>` +
+                L.rows.map(function(r) { return `<tr><td>${r.authenticationDate || ""}</td><td>${r.authenticationTime || ""}</td><td style="color:${r.AuthenticationStatus === "ACCEPT" ? "#2f855a" : "#c53030"};">${r.AuthenticationStatus || ""}</td><td>${r.RejectReason || ""}</td><td>${r.BRASIP || ""}</td></tr>`; }).join("") +
+                `</table></div>`;
         }
 
         var portDetailsHtml = `
@@ -766,6 +914,21 @@ body.c360x-lock { overflow: hidden !important; }
                         </div>
 
                         <div class="card">
+                            <div class="card-title"><span>🧾</span> Subscription & Line</div>
+                            ${subHtml}
+                        </div>
+
+                        <div class="card">
+                            <div class="card-title"><span>📊</span> Line & Usage Insights</div>
+                            ${insightsHtml}
+                        </div>
+
+                        <div class="card">
+                            <div class="card-title"><span>📜</span> NST Session Logs</div>
+                            ${logsHtml}
+                        </div>
+
+                        <div class="card">
                             <div class="card-title"><span>🖥️</span> Resources & Tickets</div>
                             ${resourceSectionHtml}
                             <div class="data-row" style="align-items: flex-start; flex-direction: column;">
@@ -816,7 +979,7 @@ body.c360x-lock { overflow: hidden !important; }
         note("Loading " + number + "...");
 
         var data = await fetchMainData(number, type, function(attempt, err) {
-            note("Attempt " + attempt + " failed for " + number + ". Retrying...", "warn");
+            note("Attempt " + attempt + " failed for " + number + " (" + err + "). Retrying...", "warn");
         });
 
         if (data.error) {
@@ -1102,15 +1265,22 @@ body.c360x-lock { overflow: hidden !important; }
             var stopFetch = function() { isFetching = false; };
             btnAll.onclick = stopFetch; btnSel.onclick = stopFetch;
 
+            var startMain = function(it) {
+                return fetchMainData(it.n, it.t, function(attempt, err) {
+                    note("Attempt " + attempt + " failed for " + it.n + " (" + err + "). Retrying...", "warn");
+                });
+            };
+            var pendingMain = itemsToFetch.length ? startMain(itemsToFetch[0]) : null;
+
             for (var i = 0; i < itemsToFetch.length; i++) {
                 if (!isFetching) break;
 
                 var item = itemsToFetch[i];
                 note("Processing " + item.n + " (" + (i+1) + "/" + itemsToFetch.length + ")...");
                 
-                var data = await fetchMainData(item.n, item.t, function(attempt, err) {
-                    note("Attempt " + attempt + " failed for " + item.n + ". Retrying...", "warn");
-                });
+                var data = await pendingMain;
+                // Pipeline: start the next number's main search while this one's details load
+                pendingMain = (i + 1 < itemsToFetch.length && isFetching) ? startMain(itemsToFetch[i + 1]) : null;
                 
                 var tr = document.createElement("tr");
                 tr.style.borderBottom = "1px solid #eee";
@@ -1137,7 +1307,7 @@ body.c360x-lock { overflow: hidden !important; }
                     var ttsDisplay = extras.tts === 'Yes' ? `Yes (${extras.ttsId})` : 'No';
                     var ttsColor = extras.tts === 'No' ? '#28a745' : '#d9534f';
 
-                    var outageDisplay = extras.outages === 'Down' ? `Down (${extras.outageId})` : 'Up';
+                    var outageDisplay = extras.outages === 'Down' ? `Down (${extras.outageId})` : (extras.outages === 'Unknown' ? 'Unknown' : 'Up');
 
                     var resourceHtml = extras.serialNo ? `
                         <span style="color:#28a745; font-weight:bold; font-size:14px;">YES</span><br>
@@ -1185,7 +1355,6 @@ body.c360x-lock { overflow: hidden !important; }
                     tr.lastElementChild.appendChild(btnOpenRow);
                 }
                 ui.resultsBody.appendChild(tr);
-                await new Promise(function(r){ setTimeout(r, 200); }); 
             }
             
             isFetching = false;
