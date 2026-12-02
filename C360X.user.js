@@ -4,7 +4,7 @@
 // @version      33.7.14
 // @description  Fast Bulk Search for Customer 360.
 // @author       Anas Wael
-// @match        *://*.te.eg/*
+// @match        *://customer360.te.eg/*
 // @grant        GM_addStyle
 // @run-at       document-idle
 // @downloadURL  https://raw.githubusercontent.com/anaswaelali/360/main/C360X.user.js
